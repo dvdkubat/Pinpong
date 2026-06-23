@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>PinPong</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #1a1a1a; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; font-family: sans-serif; gap: 12px; }
+    canvas { display: block; border-radius: 10px; cursor: none; }
+    #theme-bar { display: flex; gap: 8px; }
+    .theme-btn {
+      padding: 6px 20px; border-radius: 6px; border: 1.5px solid rgba(200,200,200,0.3);
+      font-size: 13px; cursor: pointer; background: transparent; color: #ccc; transition: all 0.15s;
+    }
+    .theme-btn.active { border-color: #aaa; background: rgba(255,255,255,0.1); color: #fff; font-weight: 500; }
+    p { color: #666; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div id="theme-bar">
+    <button class="theme-btn active" data-theme="black">Black</button>
+    <button class="theme-btn" data-theme="green">Green</button>
+    <button class="theme-btn" data-theme="white">White</button>
+  </div>
+  <canvas id="canvas" width="700" height="440"></canvas>
+  <p>Move your mouse to control the left paddle — first to 7 wins</p>
+  <script>
+  (function() {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    const PADDLE_W = 12, PADDLE_H = 70, PADDLE_MARGIN = 18;
+    const BALL_R = 14, WIN_SCORE = 7, BASE_SPEED = 5;
+
+    const THEMES = {
+      black: { bg: '#111',    paddle: '#fff',    line: 'rgba(255,255,255,0.12)', score: 'rgba(255,255,255,0.25)', label: 'rgba(255,255,255,0.3)', ballStroke: null,   ballText: '#333' },
+      green: { bg: '#0a2e0a', paddle: '#4afa4a', line: 'rgba(74,250,74,0.15)',   score: 'rgba(74,250,74,0.35)',   label: 'rgba(74,250,74,0.4)',  ballStroke: null,   ballText: '#333' },
+      white: { bg: '#f0f0f0', paddle: '#555',    line: 'rgba(0,0,0,0.1)',         score: 'rgba(0,0,0,0.2)',        label: 'rgba(0,0,0,0.3)',     ballStroke: '#bbb', ballText: '#999' },
+    };
+
+    let theme = THEMES.black;
+
+    document.querySelectorAll('.theme-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.theme-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        theme = THEMES[btn.dataset.theme];
+      });
+    });
+
+    let score = { left: 0, right: 0 };
+    let gameOver = false, winner = '';
+    let mouseY = H / 2;
+    let lp = { x: PADDLE_MARGIN, y: H/2 - PADDLE_H/2 };
+    let rp = { x: W - PADDLE_MARGIN - PADDLE_W, y: H/2 - PADDLE_H/2 };
+    let ball = {}, npcTarget = H/2, npcSpeed = 3.2;
+
+    function resetBall(dir) {
+      const angle = (Math.random() * 0.6 - 0.3);
+      ball = { x: W/2, y: H/2, vx: (dir||(Math.random()>0.5?1:-1))*BASE_SPEED*Math.cos(angle), vy: BASE_SPEED*Math.sin(angle), speed: BASE_SPEED };
+    }
+    resetBall(1);
+
+    canvas.addEventListener('mousemove', e => { const r = canvas.getBoundingClientRect(); mouseY = e.clientY - r.top; });
+    canvas.addEventListener('click', () => { if (gameOver) { score={left:0,right:0}; gameOver=false; npcSpeed=3.2; resetBall(1); } });
+
+    function clamp(y) { return Math.max(0, Math.min(H - PADDLE_H, y)); }
+
+    function drawRoundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+      ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+      ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+      ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y);
+      ctx.closePath();
+    }
+
+    function update() {
+      if (gameOver) return;
+      lp.y = clamp(mouseY - PADDLE_H/2);
+      const npcCenter = rp.y + PADDLE_H/2;
+      const diff = npcTarget - npcCenter;
+      rp.y = clamp(rp.y + Math.min(Math.abs(diff), npcSpeed) * Math.sign(diff));
+      if (ball.x > W*0.55) npcTarget = ball.y + (Math.random()-0.5)*18;
+      ball.x += ball.vx; ball.y += ball.vy;
+      if (ball.y-BALL_R<0) { ball.y=BALL_R; ball.vy=Math.abs(ball.vy); }
+      if (ball.y+BALL_R>H) { ball.y=H-BALL_R; ball.vy=-Math.abs(ball.vy); }
+      function hit(px,py) { return ball.x-BALL_R<px+PADDLE_W&&ball.x+BALL_R>px&&ball.y>py&&ball.y<py+PADDLE_H; }
+      if (hit(lp.x,lp.y)&&ball.vx<0) {
+        const a=(ball.y-(lp.y+PADDLE_H/2))/(PADDLE_H/2)*1.1; ball.speed=Math.min(ball.speed+0.4,14);
+        ball.vx=ball.speed*Math.cos(a); ball.vy=ball.speed*Math.sin(a); ball.x=lp.x+PADDLE_W+BALL_R+1;
+      }
+      if (hit(rp.x,rp.y)&&ball.vx>0) {
+        const a=(ball.y-(rp.y+PADDLE_H/2))/(PADDLE_H/2)*1.1; ball.speed=Math.min(ball.speed+0.4,14);
+        ball.vx=-ball.speed*Math.cos(a); ball.vy=ball.speed*Math.sin(a); ball.x=rp.x-BALL_R-1;
+      }
+      if (ball.x+BALL_R<0) { score.right++; if(score.right>=WIN_SCORE){gameOver=true;winner='NPC';}else resetBall(1); npcSpeed=3.2; }
+      if (ball.x-BALL_R>W) { score.left++; if(score.left>=WIN_SCORE){gameOver=true;winner='You';}else resetBall(-1); npcSpeed=Math.min(npcSpeed+0.15,5.5); }
+    }
+
+    function draw() {
+      ctx.fillStyle = theme.bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.setLineDash([10,14]); ctx.strokeStyle=theme.line; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(W/2,0); ctx.lineTo(W/2,H); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = theme.paddle;
+      drawRoundRect(lp.x,lp.y,PADDLE_W,PADDLE_H,6); ctx.fill();
+      drawRoundRect(rp.x,rp.y,PADDLE_W,PADDLE_H,6); ctx.fill();
+
+      ctx.beginPath(); ctx.arc(ball.x,ball.y,BALL_R,0,Math.PI*2);
+      ctx.fillStyle='#fff'; ctx.fill();
+      if (theme.ballStroke) { ctx.strokeStyle=theme.ballStroke; ctx.lineWidth=1.5; ctx.stroke(); }
+
+      ctx.font = 'bold 5px sans-serif';
+      ctx.fillStyle = theme.ballText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PPB', ball.x, ball.y);
+      ctx.textBaseline = 'alphabetic';
+
+      ctx.font='500 40px sans-serif'; ctx.fillStyle=theme.score; ctx.textAlign='center';
+      ctx.fillText(score.left, W/2-70, 60); ctx.fillText(score.right, W/2+70, 60);
+      ctx.font='12px sans-serif'; ctx.fillStyle=theme.label;
+      ctx.fillText('YOU', W/2-70, 75); ctx.fillText('NPC', W/2+70, 75);
+
+      if (gameOver) {
+        ctx.fillStyle='rgba(0,0,0,0.65)'; ctx.fillRect(0,0,W,H);
+        ctx.fillStyle='#fff'; ctx.font='500 36px sans-serif'; ctx.textAlign='center';
+        ctx.fillText(winner==='You'?'You win!':'NPC wins!', W/2, H/2-20);
+        ctx.font='16px sans-serif'; ctx.fillStyle='rgba(255,255,255,0.6)';
+        ctx.fillText('Click to play again', W/2, H/2+20);
+      }
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    loop();
+  })();
+  </script>
+</body>
+</html>
